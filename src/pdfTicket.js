@@ -259,7 +259,7 @@ export function calcularRendicionDespacho(porCategoria, pctMinorista) {
   return { minoristaComercio: c2(minoristaComercio), mayoristaGranel: c2(mayoristaGranel), comisionMinorista: c2(comisionMinorista), comisionMayorista: c2(comisionMayorista), vendido: c2(vendido), comision: c2(comisionMinorista + comisionMayorista), aRendir: c2(vendido - comisionMinorista - comisionMayorista) };
 }
 
-export async function armarResumenDespacho({ vendorNombre, fecha, mesNombre, cajas, nota, productos, faltantes, porCategoria, pctMinorista }) {
+export async function armarResumenDespacho({ vendorNombre, fecha, mesNombre, cajas, nota, productos, faltantes, porCategoria, pctMinorista, porCliente }) {
   const doc = new jsPDF({ unit: "pt", format: "a4" });
   const pageW = 595, pageH = 842;
   const boxX = 56, boxW = pageW - boxX * 2, boxTop = 56;
@@ -464,6 +464,89 @@ export async function armarResumenDespacho({ vendorNombre, fecha, mesNombre, caj
   finMarco[pagina] = y + 26;
   dibujarMarco(pagina);
 
+  // Hojas para recortar: un cuadro por cliente con sus productos y unidades (sin precios ni comisión)
+  const porNombre = new Map();
+  (Array.isArray(porCliente) ? porCliente : []).forEach((c) => {
+    const k = String(c.cliente);
+    const g = porNombre.get(k) || { cliente: k, prod: new Map() };
+    (c.productos || []).forEach((l) => g.prod.set(l.producto, (g.prod.get(l.producto) || 0) + (Number(l.unidades) || 0)));
+    porNombre.set(k, g);
+  });
+  const slips = Array.from(porNombre.values());
+  if (slips.length > 0) {
+    let logoImg = null;
+    try { logoImg = await cargarLogo(); } catch (e) { logoImg = null; }
+    const sx = boxX, sw = boxW, sPad = 20, topPag = 56, limite = pageH - 56;
+    const nuevaHoja = () => {
+      doc.addPage();
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor(...TEXT_SOFT);
+      doc.text("Para entregar a cada cliente: recortá por la línea punteada.", sx, topPag - 14);
+      return topPag;
+    };
+    let sy = nuevaHoja();
+    slips.forEach((s) => {
+      const prods = Array.from(s.prod, ([producto, unidades]) => ({ producto, unidades })).sort((a, b) => String(a.producto).localeCompare(String(b.producto), "es", { sensitivity: "base" }));
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(10);
+      const filas = prods.map((l) => {
+        const partes = doc.splitTextToSize(String(l.producto), sw - sPad * 2 - 62);
+        return { l, partes, alto: Math.max(17, partes.length * 12.5 + 4) };
+      });
+      const alto = 20 + 30 + 28 + filas.reduce((t, f) => t + f.alto, 0) + 32 + 14;
+      if (sy + alto > limite) sy = nuevaHoja();
+      doc.setDrawColor(...BORDER);
+      doc.setLineWidth(1);
+      doc.setLineDashPattern([4, 3], 0);
+      doc.roundedRect(sx, sy, sw, alto, 8, 8, "S");
+      doc.setLineDashPattern([], 0);
+      let yy = sy + 30;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(13);
+      doc.setTextColor(...TEXT);
+      doc.text(doc.splitTextToSize(s.cliente, sw - sPad * 2 - 80)[0], sx + sPad, yy);
+      if (logoImg) { try { doc.addImage(logoImg, "PNG", sx + sw - sPad - 60, yy - 12, 60, 14.5); } catch (e) {} }
+      yy += 16;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9.5);
+      doc.setTextColor(...TEXT_SOFT);
+      doc.text(`Entrega del ${fechaCorta(fecha)} · ${vendorNombre}`, sx + sPad, yy);
+      yy += 18;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(8);
+      doc.text("UNIDADES", sx + sPad, yy);
+      doc.text("PRODUCTO", sx + sPad + 62, yy);
+      yy += 6;
+      doc.setDrawColor(...BORDER); doc.setLineWidth(0.75);
+      doc.line(sx + sPad, yy, sx + sw - sPad, yy);
+      yy += 15;
+      const cU = sx + sPad + doc.getTextWidth("UNIDADES") / 2;
+      let tot = 0;
+      filas.forEach((f) => {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(10);
+        doc.setTextColor(...TEXT);
+        doc.text(f.partes, sx + sPad + 62, yy);
+        doc.setFont("helvetica", "bold");
+        doc.text(String(f.l.unidades), cU, yy, { align: "center" });
+        tot += Number(f.l.unidades) || 0;
+        yy += f.alto;
+      });
+      doc.setDrawColor(...BORDER);
+      doc.line(sx + sPad, yy - 4, sx + sw - sPad, yy - 4);
+      yy += 12;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10);
+      doc.setTextColor(...TEXT);
+      doc.text(String(tot), cU, yy, { align: "center" });
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(...TEXT_SOFT);
+      doc.text("Total de unidades", sx + sPad + 62, yy);
+      sy += alto + 16;
+    });
+  }
+
   const nombreArchivo = `Despacho ${fechaCorta(fecha).replace("/", "-")} ${mesNombre} - ${vendorNombre}.pdf`.replace(/[\\/:*?"<>|]/g, "");
   return { doc, nombreArchivo };
 }
@@ -496,9 +579,7 @@ async function armarTerminosFirmados({ titulo, clausulas, version, nombre, dni, 
   doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...TEXT_SOFT);
   doc.text(`Versión ${version}`, margen, y); y += 22;
 
-  // Apartado inicial con los datos de las partes: nombre y DNI del vendedor dentro del texto de los términos.
-  const partes = ["Partes", `Estos términos y condiciones se aceptan entre SUSU S.A. (CUIT 30-69016589-5), que comercializa bajo la marca El Castaño, y ${nombre}, DNI N.º ${dni}, en adelante "el vendedor".`];
-  [partes, ...clausulas].forEach(([tit, texto]) => {
+  clausulas.forEach(([tit, texto]) => {
     // La tipografía tiene que estar fijada ANTES de partir el texto en renglones; si no, los renglones se miden mal.
     doc.setFont("helvetica", "normal"); doc.setFontSize(10);
     const lineas = doc.splitTextToSize(texto, ancho).map((l) => l.trim());
