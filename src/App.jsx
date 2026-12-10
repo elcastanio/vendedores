@@ -656,12 +656,19 @@ function datosResumenDespacho(datos, fecha, despacho, vendor, mesNombre) {
   const delDespacho = datos.filter((l) => l.despachado && l.fechaDespacho === fecha);
   const porProducto = new Map();
   const porCategoria = {};
+  const mapaClientes = new Map();
   delDespacho.forEach((l) => {
     const entregadas = unidadesEntregadas(l);
     if (entregadas <= 0) return;
     const total = Number(l.total) || entregadas * Number(l.precio || 0);
     porProducto.set(l.producto, (porProducto.get(l.producto) || 0) + entregadas);
     porCategoria[l.categoria] = (porCategoria[l.categoria] || 0) + total;
+    const cliente = String(l.cliente || "").trim() || "Sin cliente";
+    const clave = `${cliente}\u0001${l.categoria}`;
+    const previo = mapaClientes.get(clave) || { cliente, categoria: l.categoria, total: 0, prod: new Map() };
+    previo.total += total;
+    previo.prod.set(l.producto, (previo.prod.get(l.producto) || 0) + entregadas);
+    mapaClientes.set(clave, previo);
   });
   // Faltantes: solo lo que se marcó como faltante en las líneas de este despacho.
   const mapaFalt = new Map();
@@ -674,6 +681,7 @@ function datosResumenDespacho(datos, fecha, despacho, vendor, mesNombre) {
     productos: Array.from(porProducto, ([producto, unidades]) => ({ producto, unidades })).sort(alfabetico),
     faltantes: Array.from(mapaFalt, ([producto, n]) => ({ producto, n })).sort(alfabetico),
     porCategoria, pctMinorista: vendor.comision || 0,
+    porCliente: Array.from(mapaClientes.values()).map((c) => ({ cliente: c.cliente, categoria: c.categoria, total: c.total, productos: Array.from(c.prod, ([producto, unidades]) => ({ producto, unidades })).sort(alfabetico) })).sort((x, y) => String(x.cliente).localeCompare(String(y.cliente), "es", { sensitivity: "base" })),
   };
 }
 
