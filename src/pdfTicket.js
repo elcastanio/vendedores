@@ -464,12 +464,18 @@ export async function armarResumenDespacho({ vendorNombre, fecha, mesNombre, caj
   finMarco[pagina] = y + 26;
   dibujarMarco(pagina);
 
-  // Hojas para recortar: un cuadro por cliente con sus productos y unidades (sin precios ni comisión)
+  // Hojas para recortar: un cuadro por cliente con sus productos, unidades, precios y el total a pagar
   const porNombre = new Map();
   (Array.isArray(porCliente) ? porCliente : []).forEach((c) => {
     const k = String(c.cliente);
     const g = porNombre.get(k) || { cliente: k, prod: new Map() };
-    (c.productos || []).forEach((l) => g.prod.set(l.producto, (g.prod.get(l.producto) || 0) + (Number(l.unidades) || 0)));
+    (c.productos || []).forEach((l) => {
+      const kp = `${l.producto}\u0001${l.precio}`;
+      const x = g.prod.get(kp) || { producto: l.producto, unidades: 0, precio: Number(l.precio) || 0, subtotal: 0 };
+      x.unidades += Number(l.unidades) || 0;
+      x.subtotal += Number(l.subtotal) || 0;
+      g.prod.set(kp, x);
+    });
     porNombre.set(k, g);
   });
   const slips = Array.from(porNombre.values());
@@ -477,6 +483,7 @@ export async function armarResumenDespacho({ vendorNombre, fecha, mesNombre, caj
     let logoImg = null;
     try { logoImg = await cargarLogo(); } catch (e) { logoImg = null; }
     const sx = boxX, sw = boxW, sPad = 20, topPag = 56, limite = pageH - 56;
+    const cPrecio = sx + sw - sPad - 80, cTotal = sx + sw - sPad;
     const nuevaHoja = () => {
       doc.addPage();
       doc.setFont("helvetica", "normal");
@@ -487,14 +494,14 @@ export async function armarResumenDespacho({ vendorNombre, fecha, mesNombre, caj
     };
     let sy = nuevaHoja();
     slips.forEach((s) => {
-      const prods = Array.from(s.prod, ([producto, unidades]) => ({ producto, unidades })).sort((a, b) => String(a.producto).localeCompare(String(b.producto), "es", { sensitivity: "base" }));
+      const prods = Array.from(s.prod.values()).sort((a, b) => String(a.producto).localeCompare(String(b.producto), "es", { sensitivity: "base" }));
       doc.setFont("helvetica", "normal");
       doc.setFontSize(10);
       const filas = prods.map((l) => {
-        const partes = doc.splitTextToSize(String(l.producto), sw - sPad * 2 - 62);
+        const partes = doc.splitTextToSize(String(l.producto), cPrecio - 70 - (sx + sPad + 62));
         return { l, partes, alto: Math.max(17, partes.length * 12.5 + 4) };
       });
-      const alto = 20 + 30 + 28 + filas.reduce((t, f) => t + f.alto, 0) + 32 + 14;
+      const alto = 20 + 22 + 28 + filas.reduce((t, f) => t + f.alto, 0) + 54 + 14;
       if (sy + alto > limite) sy = nuevaHoja();
       doc.setDrawColor(...BORDER);
       doc.setLineWidth(1);
@@ -507,30 +514,30 @@ export async function armarResumenDespacho({ vendorNombre, fecha, mesNombre, caj
       doc.setTextColor(...TEXT);
       doc.text(doc.splitTextToSize(s.cliente, sw - sPad * 2 - 80)[0], sx + sPad, yy);
       if (logoImg) { try { doc.addImage(logoImg, "PNG", sx + sw - sPad - 60, yy - 12, 60, 14.5); } catch (e) {} }
-      yy += 16;
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(9.5);
-      doc.setTextColor(...TEXT_SOFT);
-      doc.text(`Entrega del ${fechaCorta(fecha)} · ${vendorNombre}`, sx + sPad, yy);
-      yy += 18;
-      doc.setFont("helvetica", "bold");
+      yy += 22;
       doc.setFontSize(8);
+      doc.setTextColor(...TEXT_SOFT);
       doc.text("UNIDADES", sx + sPad, yy);
       doc.text("PRODUCTO", sx + sPad + 62, yy);
+      doc.text("PRECIO", cPrecio, yy, { align: "right" });
+      doc.text("TOTAL", cTotal, yy, { align: "right" });
       yy += 6;
       doc.setDrawColor(...BORDER); doc.setLineWidth(0.75);
       doc.line(sx + sPad, yy, sx + sw - sPad, yy);
       yy += 15;
       const cU = sx + sPad + doc.getTextWidth("UNIDADES") / 2;
-      let tot = 0;
+      let totUn = 0, totPagar = 0;
       filas.forEach((f) => {
         doc.setFont("helvetica", "normal");
         doc.setFontSize(10);
         doc.setTextColor(...TEXT);
         doc.text(f.partes, sx + sPad + 62, yy);
+        doc.text(fmtC(f.l.precio), cPrecio, yy, { align: "right" });
         doc.setFont("helvetica", "bold");
         doc.text(String(f.l.unidades), cU, yy, { align: "center" });
-        tot += Number(f.l.unidades) || 0;
+        doc.text(fmtC(f.l.subtotal), cTotal, yy, { align: "right" });
+        totUn += Number(f.l.unidades) || 0;
+        totPagar += Number(f.l.subtotal) || 0;
         yy += f.alto;
       });
       doc.setDrawColor(...BORDER);
@@ -539,10 +546,18 @@ export async function armarResumenDespacho({ vendorNombre, fecha, mesNombre, caj
       doc.setFont("helvetica", "bold");
       doc.setFontSize(10);
       doc.setTextColor(...TEXT);
-      doc.text(String(tot), cU, yy, { align: "center" });
+      doc.text(String(totUn), cU, yy, { align: "center" });
       doc.setFont("helvetica", "normal");
       doc.setTextColor(...TEXT_SOFT);
       doc.text("Total de unidades", sx + sPad + 62, yy);
+      yy += 12;
+      doc.setFillColor(...CREAM);
+      doc.roundedRect(sx + sPad - 6, yy, sw - sPad * 2 + 12, 28, 5, 5, "F");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(12);
+      doc.setTextColor(...RUST);
+      doc.text("Total a pagar", sx + sPad + 4, yy + 18);
+      doc.text(fmtC(totPagar), cTotal - 4, yy + 18, { align: "right" });
       sy += alto + 16;
     });
   }
