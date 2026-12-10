@@ -667,7 +667,11 @@ function datosResumenDespacho(datos, fecha, despacho, vendor, mesNombre) {
     const clave = `${cliente}\u0001${l.categoria}`;
     const previo = mapaClientes.get(clave) || { cliente, categoria: l.categoria, total: 0, prod: new Map() };
     previo.total += total;
-    previo.prod.set(l.producto, (previo.prod.get(l.producto) || 0) + entregadas);
+    const precioU = Number(l.precio) || (entregadas ? total / entregadas : 0);
+    const kp = `${l.producto}\u0001${precioU}`;
+    const pp = previo.prod.get(kp) || { producto: l.producto, unidades: 0, precio: precioU, subtotal: 0 };
+    pp.unidades += entregadas; pp.subtotal += total;
+    previo.prod.set(kp, pp);
     mapaClientes.set(clave, previo);
   });
   // Faltantes: solo lo que se marcó como faltante en las líneas de este despacho.
@@ -681,7 +685,7 @@ function datosResumenDespacho(datos, fecha, despacho, vendor, mesNombre) {
     productos: Array.from(porProducto, ([producto, unidades]) => ({ producto, unidades })).sort(alfabetico),
     faltantes: Array.from(mapaFalt, ([producto, n]) => ({ producto, n })).sort(alfabetico),
     porCategoria, pctMinorista: vendor.comision || 0,
-    porCliente: Array.from(mapaClientes.values()).map((c) => ({ cliente: c.cliente, categoria: c.categoria, total: c.total, productos: Array.from(c.prod, ([producto, unidades]) => ({ producto, unidades })).sort(alfabetico) })).sort((x, y) => String(x.cliente).localeCompare(String(y.cliente), "es", { sensitivity: "base" })),
+    porCliente: Array.from(mapaClientes.values()).map((c) => ({ cliente: c.cliente, categoria: c.categoria, total: c.total, productos: Array.from(c.prod.values()).sort(alfabetico) })).sort((x, y) => String(x.cliente).localeCompare(String(y.cliente), "es", { sensitivity: "base" })),
   };
 }
 
