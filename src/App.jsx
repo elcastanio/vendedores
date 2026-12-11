@@ -17,9 +17,14 @@ const ADMIN_PASSWORD = import.meta.env.VITE_ADMIN_PASSWORD || "castano2026";
 const PEDIDOS_USUARIO = "lvalladares";
 const PEDIDOS_PASSWORD = "1234";
 
-// Interruptor de los términos y condiciones para los vendedores: false = en el menú figuran como "Próximamente"
-// y no se pueden abrir; true = quedan habilitados para leer y firmar. Para avisarles, cambiá false por true.
+// Términos y condiciones para los vendedores:
+//  - TERMINOS_ACTIVOS = true  -> habilitados para TODOS los vendedores.
+//  - TERMINOS_ACTIVOS = false -> sólo los vendedores de la lista de abajo; para el resto figuran como "Próximamente".
+// Para habilitar a alguien más, agregá su nombre a la lista (no importan mayúsculas ni tildes).
 const TERMINOS_ACTIVOS = false;
+const TERMINOS_HABILITADOS_PARA = ["Miriam Casse"];
+const normalizarNombre = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+const terminosHabilitadosPara = (vendor) => TERMINOS_ACTIVOS || (!!vendor && TERMINOS_HABILITADOS_PARA.some((n) => normalizarNombre(n) === normalizarNombre(vendor.nombre)));
 
 const TOKENS = {
   bg: "#F5F8FC", surface: "#FFFFFF", border: "#DAE2EC", text: "#14253A", textSoft: "#5A6B7E",
@@ -419,7 +424,7 @@ function VendorApp({ vendor, products, onLogout }) {
                   {[
                     { icono: <BookOpen size={16} />, texto: "Catálogos", accion: () => setTab("catalogos") },
                     { icono: <Database size={16} />, texto: "Base de datos", nota: "Próximamente", deshabilitado: true },
-                    { icono: <ShieldCheck size={16} />, texto: "Términos y condiciones", accion: () => setTab("terminos"), deshabilitado: !TERMINOS_ACTIVOS, nota: TERMINOS_ACTIVOS ? undefined : "Próximamente" },
+                    { icono: <ShieldCheck size={16} />, texto: "Términos y condiciones", accion: () => setTab("terminos"), deshabilitado: !terminosHabilitadosPara(vendor), nota: terminosHabilitadosPara(vendor) ? undefined : "Próximamente" },
                     { icono: <LogOut size={16} />, texto: "Cerrar sesión", accion: onLogout, peligro: true },
                   ].map((it) => (
                     <button key={it.texto} type="button" role="menuitem" disabled={it.deshabilitado}
@@ -467,7 +472,7 @@ function VendorApp({ vendor, products, onLogout }) {
         )}
         {tab === "avisos" && <AvisosTab avisos={avisos} abierto={avisoAbierto} setAbierto={setAvisoAbierto} onLeerTodos={leerTodos} onIrAPedidos={() => setTab("pedidos")} onEliminar={eliminarAviso} datosPorMes={datosAvisos} cargando={cargandoAvisos} vendor={vendor} />}
         {tab === "catalogos" && <CatalogosTab />}
-        {TERMINOS_ACTIVOS && tab === "terminos" && <TerminosCard vendor={vendor} />}
+        {terminosHabilitadosPara(vendor) && tab === "terminos" && <TerminosCard vendor={vendor} />}
         {tab === "pedidos" && <PedidosTab vendor={vendor} products={products} pedidos={pedidosMes} loadError={pedidosError} onChanged={cargarPedidosMes} mesReal={mesActualVendor} mesRealClave={currentMonthKey()} />}
         {tab === "objetivo" && <ObjetivoTab vendor={vendor} pedidos={pedidosMes} loadError={pedidosError} mesRealNombre={mesActualVendor} mesRealClave={currentMonthKey()} />}
         {tab === "equipo" && <EquipoTab vendor={vendor} mesRealNombre={mesActualVendor} mesRealClave={currentMonthKey()} />}
