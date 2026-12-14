@@ -22,7 +22,7 @@ const PEDIDOS_PASSWORD = "1234";
 //  - TERMINOS_ACTIVOS = false -> sólo los vendedores de la lista de abajo; para el resto figuran como "Próximamente".
 // Para habilitar a alguien más, agregá su nombre a la lista (no importan mayúsculas ni tildes).
 const TERMINOS_ACTIVOS = false;
-const TERMINOS_HABILITADOS_PARA = ["Miriam Casse"];
+const TERMINOS_HABILITADOS_PARA = ["Miriam Casse", "Maria Belen Rodriguez"];
 const normalizarNombre = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 const terminosHabilitadosPara = (vendor) => TERMINOS_ACTIVOS || (!!vendor && TERMINOS_HABILITADOS_PARA.some((n) => normalizarNombre(n) === normalizarNombre(vendor.nombre)));
 
